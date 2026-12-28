@@ -30,6 +30,14 @@ python3 run.py
 
 Open the local URL printed at startup (normally <http://127.0.0.1:8765>). If the default port is unavailable, the app selects an available local port and prints its URL. Set `PORT` to a specific port before starting if needed. Do not put keys in source files, browser code, or committed configuration. Use your operating system's environment or secret-management features for persistent credentials.
 
+## Deploy on Render
+
+The repository includes `render.yaml` and `requirements.txt`. In Render, choose **Blueprint**, select this public GitHub repository, and allow it to create the `open-deep-researcher` web service.
+
+Set `TAVILY_API_KEY` and `OPENAI_API_KEY` in Render's environment settings before first use. `OPENAI_MODEL` and `OPENAI_BASE_URL` default in `render.yaml`. `HOST=0.0.0.0` allows the platform to route HTTP traffic to the process; `PORT` is supplied automatically by Render.
+
+For production, keep the service private or require authentication with a reverse proxy. This repository is a local/single-user application and does not implement accounts or run-state persistence. The environment variables and provider pricing/privacy documentation still apply to hosted use.
+
 ### Providers and cost
 
 - **Search:** [Tavily's Search API](https://docs.tavily.com/documentation/api-reference/endpoint/search) (`https://api.tavily.com/search`), configured with `TAVILY_API_KEY`.

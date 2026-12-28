@@ -50,6 +50,11 @@ def _public_settings(settings: Settings) -> dict[str, object]:
     }
 
 
+def origin_port_matches_local(origin, port: int) -> bool:
+    origin_port = origin.port
+    return origin_port in {None, port}
+
+
 def make_handler(settings: Settings, registry: ResearchRegistry):
     class ResearchHandler(BaseHTTPRequestHandler):
         server_version = "OpenResearcher/1.0"
@@ -84,17 +89,25 @@ def make_handler(settings: Settings, registry: ResearchRegistry):
             if origin:
                 parsed_origin = urlsplit(origin)
                 origin_host = (parsed_origin.hostname or "").lower()
-                origin_port = parsed_origin.port or (443 if parsed_origin.scheme == "https" else 80)
-                if (
-                    parsed_origin.scheme != "http"
-                    or origin_host not in {"127.0.0.1", "localhost"}
-                    or origin_port != self.server.server_port
-                    or parsed_origin.username
-                    or parsed_origin.password
-                    or parsed_origin.path
-                    or parsed_origin.query
-                    or parsed_origin.fragment
-                ):
+                host_header = (self.headers.get("Host") or "").split(":", 1)[0].lower()
+                loopback_origin = (
+                    parsed_origin.scheme == "http"
+                    and origin_host in {"127.0.0.1", "localhost"}
+                    and origin_port_matches_local(origin=parsed_origin, port=self.server.server_port)
+                )
+                hosted_origin = (
+                    parsed_origin.scheme in {"http", "https"}
+                    and origin_host == host_header
+                    and not origin_host.endswith((".local", ".internal", ".localhost"))
+                )
+                safe_origin = (
+                    not parsed_origin.username
+                    and not parsed_origin.password
+                    and parsed_origin.path in {"", "/"}
+                    and not parsed_origin.query
+                    and not parsed_origin.fragment
+                )
+                if not (safe_origin and (loopback_origin or hosted_origin)):
                     raise ValueError("Cross-origin requests are not accepted.")
             if self.headers.get("Transfer-Encoding"):
                 raise ValueError("Chunked request bodies are not accepted.")
@@ -116,6 +129,9 @@ def make_handler(settings: Settings, registry: ResearchRegistry):
             path = urlsplit(self.path).path
             if path == "/api/config":
                 self._send(200, _public_settings(settings))
+                return
+            if path == "/healthz":
+                self._send(200, {"status": "ok"})
                 return
             if path.startswith("/api/runs/"):
                 run_id = path.removeprefix("/api/runs/")
@@ -196,7 +212,9 @@ def make_handler(settings: Settings, registry: ResearchRegistry):
 
 def serve() -> None:
     settings = Settings.from_env()
-    address = "127.0.0.1"
+    address = os.environ.get("HOST", "127.0.0.1").strip()
+    if address not in {"127.0.0.1", "localhost", "0.0.0.0", "::"}:
+        raise ValueError("HOST must be 127.0.0.1, localhost, 0.0.0.0, or ::.")
     raw_port = os.environ.get("PORT")
     try:
         port = int(raw_port) if raw_port is not None else 8765
