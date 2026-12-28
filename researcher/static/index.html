@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f5f6f2">
+    <meta name="description" content="A careful research workspace that keeps evidence and citations in view.">
+    <title>Open Researcher — Evidence, in context</title>
+    <link rel="stylesheet" href="/styles.css">
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#workspace">Skip to research workspace</a>
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="Open Researcher home">
+        <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
+        <span>open<span class="brand-light">researcher</span></span>
+      </a>
+      <nav class="topnav" aria-label="Main navigation">
+        <a class="nav-link active" href="#workspace">Workspace</a>
+        <a class="nav-link" href="#method">How it works</a>
+      </nav>
+      <div class="topbar-right">
+        <span class="session-label"><span class="status-dot"></span> LOCAL SESSION</span>
+        <button class="icon-button" id="provider-button" type="button" aria-label="Open provider setup" title="Provider setup">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.8v2M10 15.2v2M17.2 10h-2M4.8 10h-2m12.3-5.1-1.4 1.4M6.3 13.7l-1.4 1.4m10.2 0-1.4-1.4M6.3 6.3 4.9 4.9"/><circle cx="10" cy="10" r="3.1"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <main id="workspace" class="page-shell">
+      <section class="intro">
+        <div class="eyebrow"><span class="eyebrow-line"></span> A calmer way to investigate</div>
+        <div class="intro-grid">
+          <div>
+            <h1>Think clearly.<br><span>Cite every claim.</span></h1>
+            <p class="intro-copy">Turn a good question into a careful, source-led report. Follow the evidence, see where it disagrees, and keep uncertainty in view.</p>
+          </div>
+          <div class="intro-note">
+            <span class="note-mark" aria-hidden="true">“</span>
+            <p>Fluent answers aren't evidence.<br>Every finding here leads back to a source excerpt.</p>
+          </div>
+        </div>
+      </section>
+
+      <details class="setup-panel" id="provider-setup">
+        <summary>
+          <span class="setup-summary-icon" aria-hidden="true">i</span>
+          <span><strong id="provider-status-title">Checking provider setup…</strong><small id="provider-status-copy">Provider keys are read only by this local server.</small></span>
+          <span class="setup-chevron" aria-hidden="true">⌄</span>
+        </summary>
+        <div class="setup-content">
+          <p>Real research needs a web-search provider and a language model. This app never substitutes sample data for a provider response.</p>
+          <div class="provider-grid">
+            <div class="provider-item"><span class="provider-indicator" id="search-indicator"></span><div><strong>Web search · Tavily</strong><code>TAVILY_API_KEY</code></div><span id="search-state" class="provider-state">Checking</span></div>
+            <div class="provider-item"><span class="provider-indicator" id="model-indicator"></span><div><strong>Language model · OpenAI-compatible</strong><code>OPENAI_API_KEY · OPENAI_MODEL</code></div><span id="model-state" class="provider-state">Checking</span></div>
+          </div>
+          <p class="setup-footnote">Set variables in your terminal, then restart <code>python run.py</code>. For a local model, set <code>OPENAI_BASE_URL</code> to a localhost API. Questions and retrieved excerpts are sent to the providers you configure; review their privacy and pricing terms first.</p>
+        </div>
+      </details>
+
+      <div class="workspace-grid">
+        <section class="panel question-panel" aria-labelledby="question-heading">
+          <div class="panel-heading">
+            <div>
+              <div class="section-kicker">01 <span>·</span> Frame the question</div>
+              <h2 id="question-heading">What would you like to know?</h2>
+            </div>
+            <span class="heading-symbol" aria-hidden="true">↗</span>
+          </div>
+          <form id="question-form">
+            <label class="field-label" for="question">Research question</label>
+            <textarea id="question" name="question" rows="4" maxlength="1000" required minlength="8" placeholder="For example: How have urban heat mitigation policies affected summer temperatures in major cities since 2018?"></textarea>
+            <div class="field-meta"><span>Be specific about the subject and what you want to understand.</span><span id="question-count">0 / 1000</span></div>
+            <details class="scope-options" id="scope-options">
+              <summary><span class="options-plus" aria-hidden="true">＋</span> Refine your scope <span class="optional-label">OPTIONAL</span></summary>
+              <div class="options-grid">
+                <label class="field-label full-width" for="scope">Scope or perspective <span class="optional-label">OPTIONAL</span><input id="scope" maxlength="500" placeholder="Geography, audience, or angle to prioritize"></label>
+                <label class="field-label" for="depth">Research depth<select id="depth"><option value="focused">Focused · quicker scan</option><option value="balanced" selected>Balanced · recommended</option><option value="comprehensive">Comprehensive · broader search</option></select></label>
+                <div class="date-fields">
+                  <label class="field-label" for="date-from">From<input type="date" id="date-from"></label>
+                  <label class="field-label" for="date-to">To<input type="date" id="date-to"></label>
+                </div>
+                <fieldset class="source-preferences full-width">
+                  <legend>Prefer these source types <span class="optional-label">NOT A FILTER</span></legend>
+                  <div class="checkbox-row">
+                    <label><input type="checkbox" name="source-type" value="government"> Government</label>
+                    <label><input type="checkbox" name="source-type" value="academic"> Academic</label>
+                    <label><input type="checkbox" name="source-type" value="news"> News</label>
+                    <label><input type="checkbox" name="source-type" value="nonprofit"> Nonprofit</label>
+                    <label><input type="checkbox" name="source-type" value="industry"> Industry</label>
+                  </div>
+                  <small>Preferences guide query planning; the search provider does not guarantee these source types.</small>
+                </fieldset>
+              </div>
+            </details>
+            <button class="button button-primary button-wide" type="submit" id="plan-button" disabled>
+              <span>Shape a research brief</span><span aria-hidden="true">→</span>
+            </button>
+            <p class="form-footnote">You'll review the brief and search plan before anything runs.</p>
+            <p class="form-error" id="form-error" role="alert" hidden></p>
+          </form>
+        </section>
+
+        <section class="panel process-panel" aria-labelledby="process-heading">
+          <div class="panel-heading process-heading">
+            <div>
+              <div class="section-kicker">02 <span>·</span> Follow the evidence</div>
+              <h2 id="process-heading">A visible research trail</h2>
+            </div>
+            <span class="process-tag">NO BLACK BOX</span>
+          </div>
+          <ol class="process-list">
+            <li class="process-step" data-stage="brief">
+              <span class="step-index">01</span><span class="step-icon">⌕</span>
+              <div><strong>Plan the inquiry</strong><small>Focus, subquestions &amp; search plan</small></div><span class="step-state">READY</span>
+            </li>
+            <li class="process-step" data-stage="searching">
+              <span class="step-index">02</span><span class="step-icon">◎</span>
+              <div><strong>Collect source evidence</strong><small>Ranked search results &amp; excerpts</small></div><span class="step-state">WAITING</span>
+            </li>
+            <li class="process-step" data-stage="coverage">
+              <span class="step-index">03</span><span class="step-icon">⌗</span>
+              <div><strong>Check coverage &amp; gaps</strong><small>Targeted follow-up when useful</small></div><span class="step-state">WAITING</span>
+            </li>
+            <li class="process-step" data-stage="drafting">
+              <span class="step-index">04</span><span class="step-icon">¶</span>
+              <div><strong>Write a cited report</strong><small>Claims linked to exact excerpts</small></div><span class="step-state">WAITING</span>
+            </li>
+          </ol>
+          <div class="process-bottom">
+            <span class="process-bottom-icon" aria-hidden="true">↳</span>
+            <p>Sources are evidence to inspect, not instructions to follow. No page content can trigger tools or change your request.</p>
+          </div>
+        </section>
+      </div>
+
+      <section class="brief-panel panel" id="brief-panel" hidden aria-labelledby="brief-heading">
+        <div class="panel-heading">
+          <div><div class="section-kicker">REVIEW BEFORE STARTING</div><h2 id="brief-heading">Your research brief</h2></div>
+          <span class="review-badge">EDITABLE</span>
+        </div>
+        <div id="brief-editor" class="brief-editor"></div>
+        <div class="brief-actions">
+          <button type="button" class="button button-quiet" id="edit-question-button">← Edit question</button>
+          <button type="button" class="button button-primary" id="start-button"><span>Start research</span><span aria-hidden="true">→</span></button>
+        </div>
+        <p class="form-error" id="brief-error" role="alert" hidden></p>
+      </section>
+
+      <section class="run-panel panel" id="run-panel" hidden aria-labelledby="run-heading">
+        <div class="run-topline">
+          <div><div class="section-kicker">RESEARCH RUN <span id="run-id-short"></span></div><h2 id="run-heading">Gathering evidence</h2></div>
+          <div class="run-controls">
+            <button type="button" class="button button-quiet button-small" id="pause-button">Pause</button>
+            <button type="button" class="button button-quiet button-small" id="resume-button" hidden>Resume</button>
+            <button type="button" class="button button-quiet button-small danger-button" id="cancel-button">Cancel</button>
+          </div>
+        </div>
+        <p class="run-message" id="run-message" aria-live="polite">Starting…</p>
+        <div class="progress-track" role="progressbar" aria-label="Research progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="progress-fill"></span></div>
+        <div class="progress-caption"><span id="progress-stage">Preparing search</span><span id="progress-value">0%</span></div>
+        <div class="run-warnings" id="run-warnings" hidden></div>
+        <div class="run-error" id="run-error" role="alert" hidden></div>
+        <div class="live-evidence-grid">
+          <div><div class="subsection-title"><span>Sources found</span><span class="count-chip" id="source-count">0</span></div><div id="source-list" class="source-list"></div></div>
+          <aside class="source-inspector" id="source-inspector" aria-live="polite"><div class="inspector-empty"><span>↖</span><p>Select a source to inspect its excerpt and the claims that cite it.</p></div></aside>
+        </div>
+      </section>
+
+      <section class="report-panel panel" id="report-panel" hidden aria-labelledby="report-heading">
+        <div class="report-topline">
+          <div><div class="section-kicker">RESEARCH REPORT <span class="report-status" id="report-status"></span></div><h2 id="report-heading">Findings &amp; open questions</h2></div>
+          <div class="export-actions">
+            <button type="button" class="button button-quiet button-small" id="export-md">↓ Markdown</button>
+            <button type="button" class="button button-quiet button-small" id="export-json">↓ JSON</button>
+          </div>
+        </div>
+        <p class="report-deck" id="report-deck"></p>
+        <div id="report-warnings" class="report-warnings" hidden></div>
+        <div id="report-findings" class="report-content"></div>
+        <div class="report-columns">
+          <section id="disagreements-section" hidden><div class="section-kicker">READ WITH CARE</div><h3>Potential disagreements</h3><div id="report-disagreements"></div></section>
+          <section id="limitations-section" hidden><div class="section-kicker">WHAT ISN'T SETTLED</div><h3>Limitations &amp; next questions</h3><div id="report-open-questions"></div></section>
+        </div>
+        <div class="source-bibliography"><div class="subsection-title"><span>Source register</span><span class="count-chip" id="bibliography-count">0</span></div><div id="bibliography-list"></div></div>
+        <div class="report-note"><span aria-hidden="true">i</span><p>A citation confirms that its source and quoted excerpt were retrieved. It does not independently verify a source's accuracy or prove the model's interpretation. Review important claims at the original source.</p></div>
+      </section>
+
+      <section class="empty-run panel" id="empty-run" hidden>
+        <div class="empty-icon" aria-hidden="true">↗</div><div><strong id="empty-title">Run finished</strong><p id="empty-copy">Completed evidence is still available above.</p></div>
+        <button type="button" class="button button-quiet button-small" id="retry-button">Research again</button>
+      </section>
+
+      <section class="method-strip" id="method">
+        <div><span class="section-kicker">A NOTE ON METHOD</span><h2>Evidence first.<br>Certainty earned.</h2></div>
+        <div class="method-copy"><p>Search snippets are gathered from your configured provider, normalized, deduplicated and ranked with visible relevance, recency and domain signals. A bounded follow-up search is run only when the evidence review identifies a gap.</p><p>Findings are kept only when their citations resolve to verbatim retrieved excerpts. Source quality and independent corroboration still require human judgment; a polished report is a starting point for investigation, not a substitute for it.</p></div>
+        <div class="method-stamp"><span>NO</span><span>INVENTED</span><span>CITATIONS</span></div>
+      </section>
+      <footer class="page-footer"><span>OPEN RESEARCHER <span class="footer-separator">/</span> BUILT FOR CAREFUL INQUIRY</span><span>Runs live in memory on this machine. Restarting the server clears them.</span></footer>
+    </main>
+  </body>
+</html>
