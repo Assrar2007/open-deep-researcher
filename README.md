@@ -86,21 +86,48 @@ Set these optional environment variables before launching the server. Values out
 | `RESEARCH_MAX_RUN_SECONDS` | 240 | 30–600 | Active run time limit; time paused by the user is excluded |
 | `RESEARCH_MAX_MODEL_CALLS` | 3 | 2–3 | Per-run planning, gap-analysis, and report model-call budget |
 
-Each provider response is limited to 2 MB and each request has a timeout no longer than the remaining run budget. Cancellation takes effect after an in-flight provider request returns. Completed evidence remains visible if a later step fails or the run is cancelled.
+Each provider response is limited to 2 MB and each request has a timeout no longer than the remaining run budget. Transient provider failures (HTTP 408/425/429/5xx and network errors) are retried up to 2 times with exponential backoff (1 s, 2 s), but only while the remaining run budget allows; authentication (401/403) and bad-request errors are never retried. A failed search is recorded as a run warning with the provider's reason and counted in the run's usage. The app never substitutes sample data for a failed provider.
+
+Every run exposes a `usage` record (shown under the progress bar): search calls, failed searches, model calls, raw results, duplicates merged and results rejected (unsafe URL, missing text, or outside the requested date range). Cancellation takes effect after an in-flight provider request returns. Completed evidence remains visible if a later step fails or the run is cancelled.
 
 ## Ranking and citations
 
-Sources are deduplicated by normalized URL (tracking parameters are removed). Before synthesis, the visible rank combines provider relevance (60%), publication recency (20%), and a domain signal (20%). Recency uses a neutral score unless a date range or temporal wording in the question/subquestions makes it relevant. A `.gov`, `.edu`, or `.int` suffix receives a stronger domain signal; `.org` and other domains receive lower heuristic scores. These are signals, not a source-quality verdict. After synthesis, the rank also includes a publisher-domain diversity signal derived from co-citations: relevance 45%, recency 15%, domain signal 15%, and publisher-domain diversity 25%. Distinct domains do not prove independent ownership or corroboration.
+Sources are deduplicated by normalized URL (tracking parameters are removed) and then by normalized title within the same publisher domain (archive or mirror copies on one site). At most 3 sources per publisher domain are kept so one site cannot dominate the evidence; a run warning says when this applied. Publication dates are kept only when the provider returns a parseable date and are never inferred; other sources are flagged **undated**. Excerpts or titles that contain text resembling instructions to an AI system (for example "ignore previous instructions") are flagged **possible_injection**, disclosed in the source list, inspector and Markdown export, and treated only as evidence. The flag is a heuristic and does not guarantee that the model was unaffected. Before synthesis, the visible rank combines provider relevance (60%), publication recency (20%), and a domain signal (20%). Recency uses a neutral score unless a date range or temporal wording in the question/subquestions makes it relevant. A `.gov`, `.edu`, or `.int` suffix receives a stronger domain signal; `.org` and other domains receive lower heuristic scores. These are signals, not a source-quality verdict. After synthesis, the rank also includes a publisher-domain diversity signal derived from co-citations: relevance 45%, recency 15%, domain signal 15%, and publisher-domain diversity 25%. Distinct domains do not prove independent ownership or corroboration.
 
 The report keeps a finding only when its citation resolves to a retrieved source and its quote matches that source's search excerpt after whitespace normalization. Potential disagreements must cite at least two distinct publisher domains. This check verifies citation resolution and quoted text, not source accuracy, quote context beyond the returned excerpt, or the model's interpretation. Findings without a matching quote are omitted; if none remain, the run fails visibly and retains collected evidence.
 
 ## Tests
+
+The tests use no network or API keys. Fixture providers in `researcher/testing.py` replay `evals/fixtures/search.json` and build reports mechanically from excerpts. They exist for tests and offline evaluation only, and the server never uses them.
 
 ```powershell
 python -m unittest discover -s tests -v
 python -m compileall -q researcher run.py
 node --check researcher\static\app.js
 ```
+
+## Evaluation
+
+```powershell
+python evals\run_eval.py --mode offline           # fixtures: pipeline mechanics only, not research quality
+python evals\run_eval.py --mode live --limit 2    # real providers: costs money and sends the questions to them
+python evals\score_annotations.py evals\results\<run>-annotations.csv
+```
+
+`evals/dataset.jsonl` has offline fixture items (deduplication, conflicting sources, publisher diversity, provider outage, rate limit, no results) and live questions with human-chosen expected domains. Results are written to `evals/results/` (git-ignored), named by mode so fixture and live results never mix.
+
+| Metric | Definition | Limits |
+| --- | --- | --- |
+| `citation_resolution_rate` | Share of displayed citations whose source id is in the run's source list | Always 1.0 by construction, because unresolved citations are dropped. It is a regression check |
+| `omitted_claim_rate` | Claims dropped by the exact-quote check / claims the model proposed | Measures how often the model mis-quotes, not whether kept claims are true |
+| `domain_recall` | Share of `expected_domains` among retrieved publishers | Coarse, label-dependent |
+| `duplicate_rate` | `duplicate_results / raw_results` | — |
+| `failure_behaviour_ok` | Run fails visibly with no report exactly when the item expects a provider failure | — |
+| `search_calls`, `failed_searches`, `model_calls`, `runtime_s` | From run usage and wall-clock time | Cost: multiply calls by your providers' current prices |
+
+**Unsupported-claim rate (manual).** Each eval run writes an annotation CSV with one row per kept claim, with its cited URLs and quotes. Open the URLs and label each row `supported`, `partial` or `unsupported`, then run `score_annotations.py`. Rate = unsupported / labelled. Citations being present never establishes that a claim is correct.
+
+Last offline run: 6/6 items behaved as expected (3 completed, 3 failed visibly on simulated outage, rate limit and empty results), no crashes, and the deliberately fabricated quote in each fixture report was removed. No live evaluation has been recorded yet.
 
 ## Known limitations
 

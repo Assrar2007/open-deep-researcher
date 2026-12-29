@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import socket
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -16,7 +17,19 @@ MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 
 
 class ProviderError(Exception):
-    """A safe, user-displayable provider or provider-response error."""
+    """A safe, user-displayable provider or provider-response error.
+
+    ``retryable`` marks transient failures (rate limits, 5xx, network errors).
+    """
+
+    def __init__(self, message: str, retryable: bool = False):
+        super().__init__(message)
+        self.retryable = retryable
+
+
+RETRY_STATUSES = {408, 425, 429, 500, 502, 503, 504}
+MAX_RETRIES = 2
+RETRY_BASE_DELAY = 1.0
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -41,9 +54,24 @@ def _post_json(
         with opener.open(request, timeout=max(1, timeout)) as response:
             raw = response.read(MAX_RESPONSE_BYTES + 1)
     except urllib.error.HTTPError as error:
-        raise ProviderError(f"Provider returned HTTP {error.code}. Check its settings or usage limits.") from None
+        if error.code == 429:
+            raise ProviderError(
+                "Provider rate limit reached (HTTP 429). Wait a moment or check your plan's usage limits.",
+                retryable=True,
+            ) from None
+        if error.code in {401, 403}:
+            raise ProviderError(
+                f"Provider rejected the credentials (HTTP {error.code}). Check the API key."
+            ) from None
+        raise ProviderError(
+            f"Provider returned HTTP {error.code}. Check its settings or usage limits.",
+            retryable=error.code in RETRY_STATUSES,
+        ) from None
     except (urllib.error.URLError, TimeoutError, socket.timeout, OSError):
-        raise ProviderError("Could not reach the configured provider. Check the connection and try again.") from None
+        raise ProviderError(
+            "Could not reach the configured provider. Check the connection and try again.",
+            retryable=True,
+        ) from None
     if len(raw) > MAX_RESPONSE_BYTES:
         raise ProviderError("Provider response exceeded the 2 MB response limit.")
     try:
@@ -53,6 +81,37 @@ def _post_json(
     if not isinstance(parsed, dict):
         raise ProviderError("Provider returned an unexpected response shape.")
     return parsed
+
+
+def post_json_with_retry(
+    url: str,
+    payload: dict[str, Any],
+    headers: dict[str, str],
+    timeout: float = 35,
+    retries: int = MAX_RETRIES,
+    base_delay: float = RETRY_BASE_DELAY,
+    sleep=time.sleep,
+) -> dict[str, Any]:
+    """POST with bounded exponential backoff for transient provider errors only.
+
+    The total time spent never exceeds ``timeout`` (the caller's remaining budget).
+    """
+    deadline = time.monotonic() + max(1, timeout)
+    attempt = 0
+    while True:
+        remaining = deadline - time.monotonic()
+        try:
+            return _post_json(url, payload, headers, timeout=remaining)
+        except ProviderError as error:
+            delay = base_delay * (2**attempt)
+            if (
+                not error.retryable
+                or attempt >= retries
+                or deadline - time.monotonic() <= delay + 1
+            ):
+                raise
+            sleep(delay)
+            attempt += 1
 
 
 @dataclass(frozen=True)
@@ -113,7 +172,7 @@ class TavilySearchProvider:
     ) -> list[dict[str, Any]]:
         if not self._api_key:
             raise ProviderError("Web search is not configured. Set TAVILY_API_KEY and restart the app.")
-        data = _post_json(
+        data = post_json_with_retry(
             "https://api.tavily.com/search",
             {
                 "api_key": self._api_key,
@@ -149,7 +208,7 @@ class OpenAICompatibleProvider:
         if not self._api_key and host not in {"localhost", "127.0.0.1", "::1"}:
             raise ProviderError("The language model is not configured. Set OPENAI_API_KEY or use a local model.")
         headers = {"Authorization": f"Bearer {self._api_key}"} if self._api_key else {}
-        data = _post_json(
+        data = post_json_with_retry(
             f"{self._base_url}/chat/completions",
             {
                 "model": self._model,

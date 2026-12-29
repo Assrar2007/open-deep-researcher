@@ -1,0 +1,11 @@
+{"id": "fx-heat-pumps", "mode": "offline", "question": "heat pump sales in Europe: what changed in 2024 and why?", "expected_domains": ["energy-agency.example.org", "trade-association.example.com"], "expect_failure": false}
+{"id": "fx-conflict", "mode": "offline", "question": "conflict between studies on the intervention effect size", "expected_domains": ["study-a.example.edu", "study-b.example.org"], "expect_failure": false, "expect_disagreement": true}
+{"id": "fx-diversity", "mode": "offline", "question": "flood damage reports for the region", "expected_domains": ["small.example.org"], "expect_failure": false}
+{"id": "fx-outage", "mode": "offline", "question": "outage scenario: provider unavailable", "expected_domains": [], "expect_failure": true}
+{"id": "fx-rate-limit", "mode": "offline", "question": "rate limit scenario for the provider", "expected_domains": [], "expect_failure": true}
+{"id": "fx-empty", "mode": "offline", "question": "nothing matches this research question", "expected_domains": [], "expect_failure": true}
+{"id": "live-heat-pumps", "mode": "live", "question": "How did European heat pump sales change in 2024 compared with 2023, and what reasons do industry bodies and energy agencies give?", "expected_domains": ["iea.org", "ehpa.org"], "notes": "Expected domains are plausible primary sources chosen by a human; coarse signal only."}
+{"id": "live-semaglutide", "mode": "live", "question": "What do randomized controlled trials report about cardiovascular outcomes of semaglutide in adults without diabetes?", "expected_domains": ["nejm.org", "nih.gov"]}
+{"id": "live-eu-ai-act", "mode": "live", "question": "Which obligations of the EU AI Act apply to general-purpose AI model providers, and from what dates?", "expected_domains": ["europa.eu"]}
+{"id": "live-free-threaded-python", "mode": "live", "question": "What is the status of free-threaded (no-GIL) CPython in recent releases, and what performance trade-offs are reported?", "expected_domains": ["python.org"]}
+{"id": "live-four-day-week", "mode": "live", "question": "Does a four-day work week improve productivity? Summarize the evidence and where studies disagree.", "expected_domains": [], "expect_disagreement": true}

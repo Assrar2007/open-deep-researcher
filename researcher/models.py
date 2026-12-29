@@ -34,6 +34,8 @@ class Source:
     rank_score: float
     rank_factors: dict[str, float]
     queries: list[str] = field(default_factory=list)
+    # Transparent caveats, e.g. "undated", "possible_injection". Never a credibility verdict.
+    flags: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -87,6 +89,17 @@ class RunState:
     created_at: str = ""
     updated_at: str = ""
     cancel_requested: bool = False
+    # Observable run accounting (shown in the UI and used by evals).
+    usage: dict[str, int] = field(
+        default_factory=lambda: {
+            "search_calls": 0,
+            "failed_searches": 0,
+            "model_calls": 0,
+            "raw_results": 0,
+            "duplicate_results": 0,
+            "rejected_results": 0,
+        }
+    )
 
     def public_dict(self) -> dict[str, Any]:
         """Return API-safe state without internal cancellation controls."""
