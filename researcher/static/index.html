@@ -71,7 +71,7 @@
           <form id="question-form">
             <label class="field-label" for="question">Research question</label>
             <textarea id="question" name="question" rows="4" maxlength="1000" required minlength="8" placeholder="For example: How have urban heat mitigation policies affected summer temperatures in major cities since 2018?"></textarea>
-            <div class="field-meta"><span>Be specific about the subject and what you want to understand.</span><span id="question-count">0 / 1000</span></div>
+            <div class="field-meta"><span>Be specific about the subject and what you want to understand. <kbd>Ctrl</kbd>+<kbd>Enter</kbd> to continue.</span><span id="question-count">0 / 1000</span></div>
             <details class="scope-options" id="scope-options">
               <summary><span class="options-plus" aria-hidden="true">＋</span> Refine your scope <span class="optional-label">OPTIONAL</span></summary>
               <div class="options-grid">
@@ -135,6 +135,15 @@
         </section>
       </div>
 
+      <section class="history-panel panel" id="history-panel" hidden aria-labelledby="history-heading">
+        <div class="history-topline">
+          <div><div class="section-kicker">SAVED IN THIS BROWSER ONLY</div><h2 id="history-heading">Recent research</h2></div>
+          <button type="button" class="button button-quiet button-small danger-button" id="history-clear">Clear history</button>
+        </div>
+        <p class="history-note">Completed reports are kept in this browser's local storage so you can reopen them after the server restarts. Nothing is uploaded. Clear them any time.</p>
+        <div id="history-list" class="history-list"></div>
+      </section>
+
       <section class="brief-panel panel" id="brief-panel" hidden aria-labelledby="brief-heading">
         <div class="panel-heading">
           <div><div class="section-kicker">REVIEW BEFORE STARTING</div><h2 id="brief-heading">Your research brief</h2></div>
@@ -160,11 +169,29 @@
         <p class="run-message" id="run-message" aria-live="polite">Starting…</p>
         <div class="progress-track" role="progressbar" aria-label="Research progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="progress-fill"></span></div>
         <div class="progress-caption"><span id="progress-stage">Preparing search</span><span id="progress-value">0%</span></div>
+        <div class="run-stats" id="run-stats" aria-label="Run statistics">
+          <div class="stat"><span class="stat-value" id="stat-sources">0</span><span class="stat-label">Sources kept</span></div>
+          <div class="stat"><span class="stat-value" id="stat-searches">0</span><span class="stat-label">Searches <small id="stat-failed"></small></span></div>
+          <div class="stat"><span class="stat-value" id="stat-model">0</span><span class="stat-label">Model calls</span></div>
+          <div class="stat"><span class="stat-value" id="stat-dupes">0</span><span class="stat-label">Duplicates merged</span></div>
+          <div class="stat"><span class="stat-value" id="stat-time">0s</span><span class="stat-label">Elapsed</span></div>
+        </div>
         <p class="run-usage" id="run-usage"></p>
         <div class="run-warnings" id="run-warnings" hidden></div>
         <div class="run-error" id="run-error" role="alert" hidden></div>
         <div class="live-evidence-grid">
-          <div><div class="subsection-title"><span>Sources found</span><span class="count-chip" id="source-count">0</span></div><div id="source-list" class="source-list"></div></div>
+          <div>
+            <div class="subsection-title"><span>Sources found</span><span class="count-chip" id="source-count">0</span></div>
+            <div class="source-filters">
+              <input type="search" id="source-search" placeholder="Filter by title, site or text" aria-label="Filter sources">
+              <div class="filter-chips" role="group" aria-label="Show sources">
+                <button type="button" class="chip active" data-filter="all">All</button>
+                <button type="button" class="chip" data-filter="cited">Cited in report</button>
+                <button type="button" class="chip" data-filter="caveats">With caveats</button>
+              </div>
+            </div>
+            <div id="source-list" class="source-list"></div>
+          </div>
           <aside class="source-inspector" id="source-inspector" aria-live="polite"><div class="inspector-empty"><span>↖</span><p>Select a source to inspect its excerpt and the claims that cite it.</p></div></aside>
         </div>
       </section>
@@ -173,6 +200,8 @@
         <div class="report-topline">
           <div><div class="section-kicker">RESEARCH REPORT <span class="report-status" id="report-status"></span></div><h2 id="report-heading">Findings &amp; open questions</h2></div>
           <div class="export-actions">
+            <button type="button" class="button button-quiet button-small" id="copy-report">Copy</button>
+            <button type="button" class="button button-quiet button-small" id="print-report">Print / PDF</button>
             <button type="button" class="button button-quiet button-small" id="export-md">↓ Markdown</button>
             <button type="button" class="button button-quiet button-small" id="export-json">↓ JSON</button>
           </div>
@@ -198,7 +227,7 @@
         <div class="method-copy"><p>Search snippets are gathered from your configured provider, normalized, deduplicated and ranked with visible relevance, recency and domain signals. A bounded follow-up search is run only when the evidence review identifies a gap.</p><p>Findings are kept only when their citations resolve to verbatim retrieved excerpts. Source quality and independent corroboration still require human judgment; a polished report is a starting point for investigation, not a substitute for it.</p></div>
         <div class="method-stamp"><span>NO</span><span>INVENTED</span><span>CITATIONS</span></div>
       </section>
-      <footer class="page-footer"><span>OPEN RESEARCHER <span class="footer-separator">/</span> BUILT FOR CAREFUL INQUIRY</span><span>Runs live in memory on this machine. Restarting the server clears them.</span></footer>
+      <footer class="page-footer"><span>OPEN RESEARCHER <span class="footer-separator">/</span> BUILT FOR CAREFUL INQUIRY</span><span>Runs live in server memory; completed reports can be reopened from this browser's history.</span></footer>
     </main>
   </body>
 </html>

@@ -55,6 +55,15 @@ For production, keep the service private or require authentication with a revers
 
 Depth sets the initial search-plan size (focused: up to 2 queries; balanced: up to 3; comprehensive: up to 4). A bounded gap review may propose follow-up searches. Source-type choices guide query planning but are not provider-side filters. Date ranges guide queries and exclude results whose supplied publication date falls outside the range; results without a publication date are retained with an explicit warning.
 
+## Workspace features
+
+- **Live run stats**: sources kept, searches (and failures), model calls, duplicates merged and elapsed time, updated while the run proceeds.
+- **Source filters**: search sources by title, site or excerpt text, or show only sources cited in the report or sources with caveats.
+- **Follow-up research**: each unanswered question in a report has a *Research this* button that starts a new question with it.
+- **Recent research**: completed reports are saved in **this browser's local storage only** (up to 12, about 2 MB). Reopen them after a server restart, delete one, or clear all. Nothing is uploaded and the server stores no history.
+- **Copy, Print / PDF, Markdown and JSON export**: the print layout shows only the report and its source register, with source URLs.
+- **Keyboard**: <kbd>Ctrl</kbd>/<kbd>Cmd</kbd>+<kbd>Enter</kbd> in the question box shapes the brief.
+
 ## Architecture
 
 - `researcher/static/`: responsive HTML, CSS, and browser-side workflow, source inspector, report rendering, and exports.
