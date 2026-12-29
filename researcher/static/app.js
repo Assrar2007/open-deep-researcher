@@ -8,7 +8,14 @@ const state = {
   run: null,
   polling: null,
   selectedSourceId: null,
+  sourceFilter: "all",
+  sourceQuery: "",
+  viewingHistory: false,
+  clock: null,
 };
+const HISTORY_KEY = "open-researcher-history-v1";
+const HISTORY_LIMIT = 12;
+const HISTORY_MAX_BYTES = 2_000_000;
 const stages = ["brief", "searching", "coverage", "drafting"];
 const terminalStatuses = new Set(["completed", "failed", "cancelled"]);
 
@@ -84,7 +91,7 @@ function renderConfig(config) {
     ? "Research providers are ready"
     : "Connect providers to begin real research";
   $("#provider-status-copy").textContent = configured
-    ? `${config.search_provider} search · ${config.model_provider} · No saved history`
+    ? `${config.search_provider} search · ${config.model_provider} · History stays in this browser`
     : "No sample results are shown when a provider is unavailable.";
   $("#provider-setup").open = !configured;
   $("#plan-button").disabled = !configured;
@@ -249,10 +256,21 @@ function markdownCode(value) {
 function renderSources() {
   const list = $("#source-list");
   list.replaceChildren();
-  const sources = state.run?.sources || [];
-  $("#source-count").textContent = String(sources.length);
-  if (!sources.length) {
+  const allSources = state.run?.sources || [];
+  $("#source-count").textContent = String(allSources.length);
+  if (!allSources.length) {
     list.append(textNode("p", "Search results will appear here as they arrive.", "source-empty"));
+  }
+  const cited = new Set(allFindings().flatMap((finding) => finding.citations.map((citation) => citation.source_id)));
+  const query = state.sourceQuery.toLowerCase();
+  const sources = allSources.filter((source) => {
+    if (state.sourceFilter === "cited" && !cited.has(source.id)) return false;
+    if (state.sourceFilter === "caveats" && !source.flags?.length) return false;
+    if (!query) return true;
+    return [source.title, source.publisher, source.excerpt].some((field) => String(field || "").toLowerCase().includes(query));
+  });
+  if (allSources.length && !sources.length) {
+    list.append(textNode("p", "No sources match this filter.", "source-empty"));
   }
   sources.forEach((source) => {
     const button = document.createElement("button");
@@ -268,7 +286,7 @@ function renderSources() {
     bottom.className = "source-card-bottom";
     bottom.append(
       textNode("span", `${source.queries?.length || 1} search${source.queries?.length === 1 ? "" : "es"}`),
-      textNode("span", `Rank ${source.rank_score.toFixed(2)}`),
+      textNode("span", cited.has(source.id) ? `Cited · rank ${source.rank_score.toFixed(2)}` : `Rank ${source.rank_score.toFixed(2)}`),
     );
     button.append(bottom);
     if (source.flags?.length) button.append(textNode("span", flagText(source), "source-flags"));
@@ -288,6 +306,28 @@ function flagText(source) {
 function usageText(usage) {
   if (!usage) return "";
   return `${usage.search_calls} search call${usage.search_calls === 1 ? "" : "s"} (${usage.failed_searches} failed) · ${usage.model_calls} model call${usage.model_calls === 1 ? "" : "s"} · ${usage.raw_results} results, ${usage.duplicate_results} duplicates merged, ${usage.rejected_results} rejected`;
+}
+
+function formatDuration(seconds) {
+  const s = Math.max(0, Math.round(seconds));
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
+}
+
+function renderStats(run) {
+  const usage = run.usage || {};
+  $("#stat-sources").textContent = String(run.sources.length);
+  $("#stat-searches").textContent = String(usage.search_calls ?? 0);
+  $("#stat-failed").textContent = usage.failed_searches ? `· ${usage.failed_searches} failed` : "";
+  $("#stat-model").textContent = String(usage.model_calls ?? 0);
+  $("#stat-dupes").textContent = String(usage.duplicate_results ?? 0);
+  renderElapsed();
+}
+
+function renderElapsed() {
+  const run = state.run;
+  if (!run?.created_at) return;
+  const end = terminalStatuses.has(run.status) ? new Date(run.updated_at) : new Date();
+  $("#stat-time").textContent = formatDuration((end - new Date(run.created_at)) / 1000);
 }
 
 function selectSource(sourceId) {
@@ -397,11 +437,13 @@ function renderRun(run) {
   }
   renderWarnings($("#run-warnings"), run.warnings);
   $("#run-usage").textContent = usageText(run.usage);
+  renderStats(run);
   $("#run-error").textContent = run.error || "";
   $("#run-error").hidden = !run.error;
   if (run.report) renderReport(run);
   if (terminalStatuses.has(run.status)) {
     stopPolling();
+    if (run.status === "completed" && run.report && !state.viewingHistory) saveToHistory(run);
     $("#empty-run").hidden = run.status === "completed";
     if (run.status !== "completed") {
       $("#empty-title").textContent = run.status === "failed" ? "Research stopped" : "Run cancelled";
@@ -443,7 +485,16 @@ function renderReport(run) {
   const limitationsSection = $("#limitations-section");
   limitationsSection.hidden = !questions.length;
   $("#report-open-questions").replaceChildren(
-    ...questions.map((question) => textNode("div", question, "report-list-item")),
+    ...report.limitations.map((item) => textNode("div", item, "report-list-item")),
+    ...report.unanswered_questions.map((question) => {
+      const row = textNode("div", question, "report-list-item follow-up-item");
+      const button = textNode("button", "Research this →", "follow-up-button");
+      button.type = "button";
+      button.setAttribute("aria-label", `Start a new research question: ${question}`);
+      button.addEventListener("click", () => startFollowUp(question));
+      row.append(button);
+      return row;
+    }),
   );
   renderBibliography(run.sources);
 }
@@ -523,16 +574,8 @@ function renderBibliography(sources) {
   });
 }
 
-function exportReport(format) {
-  if (!state.run?.report) return;
-  let content;
-  let mime;
-  let extension;
-  if (format === "json") {
-    content = JSON.stringify(state.run, null, 2);
-    mime = "application/json";
-    extension = "json";
-  } else {
+function buildMarkdown() {
+  {
     const run = state.run;
     const sourceById = new Map(run.sources.map((source) => [source.id, source]));
     const lines = [
@@ -572,10 +615,16 @@ function exportReport(format) {
       lines.push(`[${sourceNumber(source.id)}] ${link ? `[${title}](${url})` : title} — ${markdownText(source.publisher)}; published ${markdownText(source.published_at || "date not provided")}; retrieved ${markdownText(source.retrieved_at)}${source.flags?.length ? `; caveats: ${markdownText(flagText(source))}` : ""}`);
     });
     lines.push("", "---", "Citations were checked against retrieved excerpts. This does not independently verify source accuracy or model interpretation.");
-    content = lines.join("\n");
-    mime = "text/markdown";
-    extension = "md";
+    return lines.join("\n");
   }
+}
+
+function exportReport(format) {
+  if (!state.run?.report) return;
+  const json = format === "json";
+  const content = json ? JSON.stringify(state.run, null, 2) : buildMarkdown();
+  const mime = json ? "application/json" : "text/markdown";
+  const extension = json ? "json" : "md";
   const blob = new Blob([content], { type: `${mime};charset=utf-8` });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
@@ -585,6 +634,96 @@ function exportReport(format) {
   anchor.click();
   anchor.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function copyReport() {
+  if (!state.run?.report) return;
+  const button = $("#copy-report");
+  try {
+    await navigator.clipboard.writeText(buildMarkdown());
+    button.textContent = "Copied ✓";
+  } catch {
+    button.textContent = "Copy failed";
+  }
+  window.setTimeout(() => { button.textContent = "Copy"; }, 1800);
+}
+
+// ----- Local history (this browser only) -----
+function readHistory() {
+  try {
+    const items = JSON.parse(window.localStorage.getItem(HISTORY_KEY) || "[]");
+    return Array.isArray(items) ? items.filter((item) => item?.run?.id && item.run.report) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeHistory(items) {
+  let list = items.slice(0, HISTORY_LIMIT);
+  while (list.length && JSON.stringify(list).length > HISTORY_MAX_BYTES) list = list.slice(0, -1);
+  try {
+    window.localStorage.setItem(HISTORY_KEY, JSON.stringify(list));
+  } catch {
+    // Storage full or disabled: history is optional, research still works.
+  }
+  renderHistory();
+}
+
+function saveToHistory(run) {
+  const items = readHistory().filter((item) => item.run.id !== run.id);
+  items.unshift({ saved_at: new Date().toISOString(), run });
+  writeHistory(items);
+}
+
+function renderHistory() {
+  const items = readHistory();
+  const panel = $("#history-panel");
+  panel.hidden = !items.length;
+  const list = $("#history-list");
+  list.replaceChildren();
+  items.forEach((item) => {
+    const run = item.run;
+    const row = document.createElement("div");
+    row.className = "history-item";
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "history-open";
+    open.append(textNode("strong", run.brief.title));
+    open.append(textNode("span", `${new Date(item.saved_at).toLocaleString()} · ${run.report.findings.length} findings · ${run.sources.length} sources`));
+    open.addEventListener("click", () => openFromHistory(run.id));
+    const remove = textNode("button", "Delete", "history-delete");
+    remove.type = "button";
+    remove.setAttribute("aria-label", `Delete saved report: ${run.brief.title}`);
+    remove.addEventListener("click", () => writeHistory(readHistory().filter((entry) => entry.run.id !== run.id)));
+    row.append(open, remove);
+    list.append(row);
+  });
+}
+
+function openFromHistory(runId) {
+  if (state.run && !terminalStatuses.has(state.run.status)) {
+    setError("form-error", "Finish or cancel the current research run before opening a saved report.");
+    return;
+  }
+  const item = readHistory().find((entry) => entry.run.id === runId);
+  if (!item) return;
+  stopPolling();
+  state.viewingHistory = true;
+  state.selectedSourceId = null;
+  $("#brief-panel").hidden = true;
+  $("#empty-run").hidden = true;
+  renderRun(item.run);
+  $("#run-message").textContent = `Saved report from ${new Date(item.saved_at).toLocaleString()}. Sources and excerpts are as retrieved then.`;
+  $("#report-panel").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function startFollowUp(question) {
+  if (state.run && !terminalStatuses.has(state.run.status)) return;
+  resetWorkspace();
+  const field = $("#question");
+  field.value = question.slice(0, 1000);
+  $("#question-count").textContent = `${field.value.length} / 1000`;
+  field.focus();
 }
 
 async function pollRun() {
@@ -601,11 +740,14 @@ async function pollRun() {
 function startPolling() {
   stopPolling();
   state.polling = window.setInterval(pollRun, 1200);
+  state.clock = window.setInterval(renderElapsed, 1000);
 }
 
 function stopPolling() {
   if (state.polling) window.clearInterval(state.polling);
+  if (state.clock) window.clearInterval(state.clock);
   state.polling = null;
+  state.clock = null;
 }
 
 async function controlRun(action) {
@@ -624,6 +766,7 @@ function resetWorkspace() {
   state.brief = null;
   state.run = null;
   state.selectedSourceId = null;
+  state.viewingHistory = false;
   $("#brief-panel").hidden = true;
   $("#run-panel").hidden = true;
   $("#report-panel").hidden = true;
@@ -693,6 +836,7 @@ $("#start-button").addEventListener("click", async () => {
   try {
     const run = await api("/api/runs", { method: "POST", body: JSON.stringify(brief) });
     state.selectedSourceId = null;
+    state.viewingHistory = false;
     $("#report-panel").hidden = true;
     $("#empty-run").hidden = true;
     renderRun(run);
@@ -712,6 +856,27 @@ $("#resume-button").addEventListener("click", () => controlRun("resume"));
 $("#cancel-button").addEventListener("click", () => controlRun("cancel"));
 $("#export-md").addEventListener("click", () => exportReport("markdown"));
 $("#export-json").addEventListener("click", () => exportReport("json"));
+$("#copy-report").addEventListener("click", copyReport);
+$("#print-report").addEventListener("click", () => window.print());
+$("#history-clear").addEventListener("click", () => {
+  if (window.confirm("Delete all saved reports from this browser? This cannot be undone.")) writeHistory([]);
+});
+$("#source-search").addEventListener("input", (event) => {
+  state.sourceQuery = event.target.value.trim();
+  renderSources();
+});
+$$(".chip[data-filter]").forEach((chip) => chip.addEventListener("click", () => {
+  state.sourceFilter = chip.dataset.filter;
+  $$(".chip[data-filter]").forEach((other) => other.classList.toggle("active", other === chip));
+  renderSources();
+}));
+$("#question").addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+    event.preventDefault();
+    $("#question-form").requestSubmit();
+  }
+});
+renderHistory();
 $("#retry-button").addEventListener("click", () => {
   if (state.run && ["failed", "cancelled"].includes(state.run.status)) {
     $("#empty-run").hidden = true;
