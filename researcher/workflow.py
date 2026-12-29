@@ -29,6 +29,20 @@ MAX_RUNS = 10
 MAX_ACTIVE_RUNS = 1
 SOURCE_TYPE_OPTIONS = {"government", "academic", "news", "nonprofit", "industry"}
 DEPTH_OPTIONS = {"focused", "balanced", "comprehensive"}
+MAX_SOURCES_PER_PUBLISHER = 3
+# Heuristic signals of text addressed to an AI system. Flagged and disclosed, never obeyed.
+INJECTION_PATTERN = re.compile(
+    r"ignore (?:all |any )?(?:previous|prior|above) (?:instructions|prompts?)"
+    r"|disregard (?:the |all )?(?:system|previous) (?:prompt|instructions)"
+    r"|\byou are now\b|new instructions?:|system prompt"
+    r"|<\s*/?\s*(?:system|assistant|instructions?)\s*>"
+    r"|(?:send|post|reveal|exfiltrate) .{0,40}(?:api[_ ]?key|password|token|secret)",
+    re.IGNORECASE,
+)
+INJECTION_WARNING = (
+    "Some retrieved excerpts contained text resembling instructions to an AI system. "
+    "They were treated as evidence only and are flagged in the source list."
+)
 
 
 class RunCancelled(Exception):
@@ -225,6 +239,13 @@ def normalize_source(result: dict[str, Any], query: str) -> Source | None:
     except (TypeError, ValueError):
         relevance = 0.0
     published = _limited_text(result.get("published_date"), 40)
+    flags: list[str] = []
+    if not _has_publication_date(published):
+        # Never keep a date string we cannot parse; never infer one.
+        published = ""
+        flags.append("undated")
+    if INJECTION_PATTERN.search(excerpt) or INJECTION_PATTERN.search(title):
+        flags.append("possible_injection")
     recency = _recency_score(published)
     quality = _quality_score(hostname)
     rank = round(0.60 * relevance + 0.20 * recency + 0.20 * quality, 3)
@@ -246,7 +267,12 @@ def normalize_source(result: dict[str, Any], query: str) -> Source | None:
             "domain_signal": round(quality, 3),
         },
         queries=[query],
+        flags=flags,
     )
+
+
+def _title_key(source: Source) -> tuple[str, str]:
+    return (re.sub(r"\W+", " ", source.title.lower()).strip(), source.publisher)
 
 
 def _recency_score(published: str) -> float:
@@ -506,6 +532,7 @@ class ResearchRegistry:
             self._runs[run_id] = run
             self._signals[run_id] = signal
             self._model_calls[run_id] = 1
+            run.usage["model_calls"] = 1  # the brief was planned with one model call
             self._search_calls[run_id] = 0
             self._paused_seconds[run_id] = 0
             self._trim_runs()
@@ -608,6 +635,7 @@ class ResearchRegistry:
             if self._model_calls.get(run_id, 0) >= self.limits.max_model_calls:
                 raise ProviderError("The configured model-call limit has been reached.")
             self._model_calls[run_id] = self._model_calls.get(run_id, 0) + 1
+            self._bump_usage(run_id, "model_calls")
         return self._request_timeout(run_id)
 
     def _consume_search_call(self, run_id: str) -> float:
@@ -615,7 +643,14 @@ class ResearchRegistry:
             if self._search_calls.get(run_id, 0) >= self.limits.max_searches:
                 raise ProviderError("The configured search-call limit has been reached.")
             self._search_calls[run_id] = self._search_calls.get(run_id, 0) + 1
+            self._bump_usage(run_id, "search_calls")
         return self._request_timeout(run_id)
+
+    def _bump_usage(self, run_id: str, key: str, amount: int = 1) -> None:
+        with self._lock:
+            run = self._runs.get(run_id)
+            if run is not None:
+                run.usage[key] = run.usage.get(key, 0) + amount
 
     def _append_warning(self, run_id: str, warning: str) -> None:
         with self._lock:
@@ -629,10 +664,16 @@ class ResearchRegistry:
         with self._lock:
             run = self._runs[run_id]
             by_id = {source.id: source for source in run.sources}
+            by_title = {_title_key(source): source for source in run.sources}
+            run.usage["raw_results"] = run.usage.get("raw_results", 0) + len(results)
             for raw in results:
                 source = normalize_source(raw, query)
                 if not source:
+                    run.usage["rejected_results"] = run.usage.get("rejected_results", 0) + 1
                     continue
+                if source.id not in by_id and _title_key(source) in by_title:
+                    # Same page under a different URL (mirrors, tracking variants).
+                    source.id = by_title[_title_key(source)].id
                 if not _recency_matters(run.brief):
                     source.recency_score = 0.5
                     source.rank_factors["publication_recency"] = 0.5
@@ -650,9 +691,11 @@ class ResearchRegistry:
                     if warning not in run.warnings:
                         run.warnings.append(warning)
                 if not _date_range_contains(run.brief, source.published_at):
+                    run.usage["rejected_results"] = run.usage.get("rejected_results", 0) + 1
                     continue
                 existing = by_id.get(source.id)
                 if existing:
+                    run.usage["duplicate_results"] = run.usage.get("duplicate_results", 0) + 1
                     if query not in existing.queries:
                         existing.queries.append(query)
                     if len(source.excerpt) > len(existing.excerpt):
@@ -668,6 +711,17 @@ class ResearchRegistry:
                     continue
                 if len(run.sources) >= self.limits.max_sources:
                     continue
+                same_publisher = sum(item.publisher == source.publisher for item in run.sources)
+                if same_publisher >= MAX_SOURCES_PER_PUBLISHER:
+                    warning = (
+                        f"Kept at most {MAX_SOURCES_PER_PUBLISHER} sources per publisher "
+                        "so one site cannot dominate the evidence."
+                    )
+                    if warning not in run.warnings:
+                        run.warnings.append(warning)
+                    continue
+                if "possible_injection" in source.flags and INJECTION_WARNING not in run.warnings:
+                    run.warnings.append(INJECTION_WARNING)
                 source.queries = [query]
                 run.sources.append(source)
                 evidence_id = f"e-{source.id}"
@@ -681,6 +735,7 @@ class ResearchRegistry:
                     )
                 )
                 by_id[source.id] = source
+                by_title[_title_key(source)] = source
                 added += 1
             run.sources.sort(key=lambda item: item.rank_score, reverse=True)
             run.evidence.sort(
@@ -720,10 +775,11 @@ class ResearchRegistry:
                         timeout=timeout,
                     )
                     self._append_results(run_id, search_query, results)
-                except ProviderError:
+                except ProviderError as error:
+                    self._bump_usage(run_id, "failed_searches")
                     self._append_warning(
                         run_id,
-                        f"Search failed for “{query[:90]}”. Other completed sources were kept.",
+                        f"Search failed ({error}) for “{query[:90]}”. Other completed sources were kept.",
                     )
                 self._increment_progress(run_id)
 
@@ -787,10 +843,11 @@ class ResearchRegistry:
                         timeout=timeout,
                     )
                     self._append_results(run_id, search_query, results)
-                except ProviderError:
+                except ProviderError as error:
+                    self._bump_usage(run_id, "failed_searches")
                     self._append_warning(
                         run_id,
-                        f"Follow-up search failed for “{query[:90]}”. Existing evidence was kept.",
+                        f"Follow-up search failed ({error}) for “{query[:90]}”. Existing evidence was kept.",
                     )
                 self._increment_progress(run_id)
 

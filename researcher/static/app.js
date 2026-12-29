@@ -271,8 +271,23 @@ function renderSources() {
       textNode("span", `Rank ${source.rank_score.toFixed(2)}`),
     );
     button.append(bottom);
+    if (source.flags?.length) button.append(textNode("span", flagText(source), "source-flags"));
     list.append(button);
   });
+}
+
+const FLAG_LABELS = {
+  undated: "No publication date",
+  possible_injection: "Contains AI-directed instructions (ignored)",
+};
+
+function flagText(source) {
+  return (source.flags || []).map((flag) => FLAG_LABELS[flag] || flag).join(" · ");
+}
+
+function usageText(usage) {
+  if (!usage) return "";
+  return `${usage.search_calls} search call${usage.search_calls === 1 ? "" : "s"} (${usage.failed_searches} failed) · ${usage.model_calls} model call${usage.model_calls === 1 ? "" : "s"} · ${usage.raw_results} results, ${usage.duplicate_results} duplicates merged, ${usage.rejected_results} rejected`;
 }
 
 function selectSource(sourceId) {
@@ -300,6 +315,10 @@ function renderSourceInspector(source) {
   }
   inspector.append(head, textNode("h3", source.title, "inspector-title"));
   inspector.append(textNode("p", source.excerpt, "inspector-quote"));
+  if (source.flags?.length) {
+    inspector.append(textNode("div", "Caveats", "inspector-label"));
+    inspector.append(textNode("div", flagText(source), "inspector-claim"));
+  }
   inspector.append(textNode("div", "How this source was ranked", "inspector-label"));
   const corroboration = source.rank_factors.independent_corroboration;
   inspector.append(textNode(
@@ -377,6 +396,7 @@ function renderRun(run) {
     if (source) renderSourceInspector(source);
   }
   renderWarnings($("#run-warnings"), run.warnings);
+  $("#run-usage").textContent = usageText(run.usage);
   $("#run-error").textContent = run.error || "";
   $("#run-error").hidden = !run.error;
   if (run.report) renderReport(run);
@@ -549,7 +569,7 @@ function exportReport(format) {
       const link = safeLink(source.url);
       const title = markdownText(source.title);
       const url = link ? link.href.replace(/[()]/g, (character) => character === "(" ? "%28" : "%29") : "";
-      lines.push(`[${sourceNumber(source.id)}] ${link ? `[${title}](${url})` : title} — ${markdownText(source.publisher)}; published ${markdownText(source.published_at || "date not provided")}; retrieved ${markdownText(source.retrieved_at)}`);
+      lines.push(`[${sourceNumber(source.id)}] ${link ? `[${title}](${url})` : title} — ${markdownText(source.publisher)}; published ${markdownText(source.published_at || "date not provided")}; retrieved ${markdownText(source.retrieved_at)}${source.flags?.length ? `; caveats: ${markdownText(flagText(source))}` : ""}`);
     });
     lines.push("", "---", "Citations were checked against retrieved excerpts. This does not independently verify source accuracy or model interpretation.");
     content = lines.join("\n");
